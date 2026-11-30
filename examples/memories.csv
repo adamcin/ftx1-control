@@ -1,0 +1,4 @@
+channel,frequency_hz,name,mode,shift,tone_mode,ctcss_hz,dcs_code,tx_frequency_hz,clarifier_hz,rx_clarifier,tx_clarifier
+1,146520000,2M SIMPLEX,FM,simplex,off,100.0,023,,0,0,0
+2,145250000,EXAMPLE RPT,FM,minus,tone,88.5,023,,0,0,0
+3,433500000,70CM SIMPLEX,FM,simplex,off,100.0,023,,0,0,0

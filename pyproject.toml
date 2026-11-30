@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ftx1-control"
+version = "0.1.0"
+description = "Offline-first, experimental Yaesu FTX-1 memory tools for macOS"
+requires-python = ">=3.11"
+dependencies = ["pyserial==3.5"]
+
+[project.optional-dependencies]
+dev = ["ruff==0.14.6"]
+
+[project.scripts]
+ftx1 = "ftx1_control.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
