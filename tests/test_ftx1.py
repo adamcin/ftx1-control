@@ -144,6 +144,7 @@ class RadioPort(ScriptPort):
             ch = int(command[3:8])
             if ch in self.slots:
                 self.selected = ch
+                self.mode = "11"
         elif command.startswith("MD0"):
             self.draft = replace(
                 self.draft, mode=next(k for k, v in MODES.items() if v == command[3])
@@ -264,8 +265,14 @@ class TransportTests(unittest.TestCase):
         port = ScriptPort([b"ID0840;", b"RI00000000;", b"EX0305121;", b""])
         cat = CAT(port, mutable=True, timeout=0.003)
         self.assertEqual(cat.query("ID;"), "ID0840;")
-        cat.set("VM011;")
-        self.assertEqual(port.sent, ["ID;", "RI0;", "EX030512;", "VM011;"])
+        cat.set("MC000001;")
+        self.assertEqual(port.sent, ["ID;", "RI0;", "EX030512;", "MC000001;"])
+
+    def test_rejected_memory_mode_setter_is_not_available(self):
+        port = ScriptPort([])
+        with self.assertRaisesRegex(FTXError, "denied"):
+            CAT(port, mutable=True).set("VM011;")
+        self.assertEqual(port.sent, [])
 
     def test_timeouts_rejections_truncation_and_wrong_prefix_stop_session(self):
         for response in (b"", b"?;", b"ID08", b"FA146520000;", b"ID" + b"0" * 256):
@@ -304,8 +311,8 @@ class TransportTests(unittest.TestCase):
         ):
             port = ScriptPort(replies)
             with self.subTest(replies=replies), self.assertRaises(FTXError):
-                CAT(port, mutable=True, timeout=0.003).set("VM011;")
-            self.assertNotIn("VM011;", port.sent)
+                CAT(port, mutable=True, timeout=0.003).set("VM000;")
+            self.assertNotIn("VM000;", port.sent)
 
     def test_control_lines_are_preconfigured_before_open(self):
         from ftx1_control.transport import serial_cat
@@ -334,7 +341,7 @@ class TransportTests(unittest.TestCase):
                 cat.query("RI0;")
         self.assertFalse(cat.synchronized)
         with self.assertRaisesRegex(FTXError, "desynchronized"):
-            cat.set("VM011;")
+            cat.set("VM000;")
 
 
 class WorkflowTests(unittest.TestCase):
@@ -359,6 +366,37 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(exported, self.memories[:2])
         self.assertEqual(self.port.selected, 3)
         self.assertEqual(self.port.mode, "11")
+
+    def test_current_memory_export_does_not_send_redundant_setters(self):
+        self.port.fail_command = "VM011;"
+        records = snapshot(self.cat, [1])
+        self.assertEqual(export_memories(self.cat, records), [self.memories[0]])
+        self.assertNotIn("VM011;", self.port.sent)
+        self.assertNotIn("MC000001;", self.port.sent)
+
+    def test_return_to_memory_uses_mc_not_rejected_vm_setter(self):
+        from ftx1_control.radio import set_main_mode
+
+        self.port.fail_command = "VM011;"
+        set_main_mode(self.cat, "00")
+        self.assertEqual(self.port.mode, "00")
+        set_main_mode(self.cat, "11")
+        self.assertEqual(self.port.mode, "11")
+        self.assertIn("MC000001;", self.port.sent)
+        self.assertNotIn("VM011;", self.port.sent)
+
+    def test_rejected_mode_preflight_stops_before_memory_write(self):
+        for rejected in ("VM000;", "MC000001;"):
+            port = RadioPort(self.memories)
+            port.fail_command = rejected
+            cat = CAT(port, mutable=True, timeout=0.001)
+            with self.subTest(rejected=rejected), tempfile.TemporaryDirectory() as directory:
+                with self.assertRaisesRegex(FTXError, "rejected|Unexpected response"):
+                    apply(cat, [self.memories[0]], Path(directory))
+                run = next(Path(directory).iterdir())
+                self.assertTrue((run / "before.csv").is_file())
+                self.assertNotIn('"status": "write-intent"', (run / "journal.jsonl").read_text())
+            self.assertFalse(any(command.startswith("MW") for command in port.sent))
 
     def test_apply_backs_up_before_writing_and_verifies_real_boundary(self):
         changed = replace(

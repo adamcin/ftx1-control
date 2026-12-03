@@ -79,7 +79,7 @@ def parser() -> argparse.ArgumentParser:
                 "--experimental-write",
                 action="store_true",
                 required=True,
-                help="Acknowledge this implementation is NOT hardware-validated",
+                help="Acknowledge limited hardware validation; see README for tested coverage",
             )
             command.add_argument("--confirm", choices=("WRITE",), required=True)
     return root
@@ -107,7 +107,7 @@ def run(args: argparse.Namespace) -> None:
         print(
             json.dumps(
                 {
-                    "status": "OFFLINE PLAN ONLY - not hardware-validated; does not execute",
+                    "status": "OFFLINE PLAN ONLY - experimental; does not execute",
                     "scope": "Existing ordinary slots only; unlisted slots are not targeted",
                     "side_effects": "Changes MAIN VFO; attempts to restore memory selection",
                     "channels": [

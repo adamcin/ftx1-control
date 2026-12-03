@@ -6,10 +6,12 @@ from contextlib import contextmanager
 
 from .model import FTXError
 
-QUERIES = re.compile(r"(?:ID|RI0|EX030512|VM0|MC0|AI|MR[0-9]{5}|MT[0-9]{5}|MZ[0-9]{5}|CN0[01]);")
+QUERIES = re.compile(
+    r"(?:ID|RI0|EX030512|VE[0-3]|VM0|MC0|AI|MR[0-9]{5}|MT[0-9]{5}|MZ[0-9]{5}|CN0[01]);"
+)
 SETS = re.compile(
     r"(?:MW[0-9]{14}[+-][0-9]{4}[01]{2}[123456789ABCDEFHI]1[0-3]00[012]"
-    r"|VM0(?:00|11)|MC0[0-9]{5}|MD0[123456789ABCDEFHI]|OS0[012]"
+    r"|VM000|MC0[0-9]{5}|MD0[123456789ABCDEFHI]|OS0[012]"
     r"|FA[0-9]{9}|CF001[+-][0-9]{4}|CF000[01]{2}000|CT0[0-3]"
     r"|CN0[01][0-9]{3}|AM|MT[0-9]{5}[\x20-\x3a\x3c-\x7e]{12}"
     r"|MZ[0-9]{5}[01][0-9]{9});"

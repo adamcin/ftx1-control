@@ -158,7 +158,6 @@ class Memory:
         # MW creates/initializes the record; AM is needed to persist tone registers.
         return [
             "MW" + self.mr()[2:],
-            "VM011;",
             f"MC0{ch};",
             "VM000;",
             "MD04;",

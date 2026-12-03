@@ -68,8 +68,7 @@ def memory_selection(cat: CAT):
             raise FTXError(
                 "Session stopped; selection not restored. Inspect radio manually; no auto-retry."
             )
-        cat.set("VM011;")
-        cat.set(original)
+        select_memory(cat, int(original[3:8]))
         if cat.query("MC0;") != original or cat.query("VM0;") != "VM011;":
             raise FTXError("Could not verify restoration of original main memory")
 
@@ -85,9 +84,29 @@ def memory_selection(cat: CAT):
         restore()
 
 
+def set_main_mode(cat: CAT, mode: str) -> None:
+    if mode not in ("00", "11"):
+        raise FTXError(f"Unsupported MAIN mode transition: {mode!r}")
+    if mode == "11":
+        current = cat.query("MC0;")
+        if not re.fullmatch(r"MC0[0-9]{5};", current) or not 1 <= int(current[3:8]) <= 999:
+            raise FTXError(f"Cannot return to an ordinary memory: {current!r}")
+        select_memory(cat, int(current[3:8]))
+        return
+    expected = f"VM0{mode};"
+    if cat.query("VM0;") != expected:
+        cat.set(expected)
+        if cat.query("VM0;") != expected:
+            raise FTXError("MAIN mode transition did not take effect; aborting")
+
+
 def select_memory(cat: CAT, channel: int) -> None:
-    cat.set("VM011;")
-    cat.set(f"MC0{channel:05};")
+    expected = f"MC0{channel:05};"
+    current_mode = cat.query("VM0;")
+    current_channel = cat.query("MC0;")
+    # MC enters Memory mode; VM011 is rejected by observed MAIN firmware 01-10.
+    if current_channel != expected or current_mode != "VM011;":
+        cat.set(expected)
     if cat.query("MC0;") != f"MC0{channel:05};" or cat.query("VM0;") != "VM011;":
         raise FTXError(f"Radio did not select memory {channel}; stopping before tone access")
 
@@ -197,12 +216,22 @@ def apply(cat: CAT, memories: list[Memory], backup_dir: Path) -> Path:
             save_new(run / "before.csv", dump_csv(before))
             event("backup-durable")
             with memory_selection(cat):
+                # Check that mode transitions work before MW can overwrite a slot.
+                select_memory(cat, memories[0].channel)
+                set_main_mode(cat, "00")
+                set_main_mode(cat, "11")
+                event("mode-preflight-verified")
                 for memory in memories:
                     event("write-intent", channel=memory.channel)
                     for command in memory.commands():
                         if command == "AM;":
                             verify_staged(cat, memory)
-                        cat.set(command)
+                        if command == "VM000;":
+                            set_main_mode(cat, command[3:5])
+                        elif command.startswith("MC0"):
+                            select_memory(cat, memory.channel)
+                        else:
+                            cat.set(command)
                         if command.startswith("MC0") and cat.query("MC0;") != command:
                             raise FTXError("Memory selection did not take effect; aborting")
                         if command == "VM000;" and cat.query("VM0;") != command:

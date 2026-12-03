@@ -3,10 +3,11 @@
 An independent, **experimental** native macOS command-line toolchain for ordinary
 Yaesu FTX-1 memories. No Windows, Wine, virtual machine, or Yaesu executable is
 needed. Uses documented ASCII CAT commands and the radio's USB serial interface.
-It is **not** a complete ADMS-19 replacement. Query-only identification and the
-TX INHIBIT check have been tested with a physical radio; memory snapshots,
-tone-aware exports, and writes remain **hardware-unvalidated**. Offline and
-simulated-device tests do not establish hardware safety.
+It is **not** a complete ADMS-19 replacement. On one physical radio, one occupied
+memory's FM frequency/name/CTCSS programming passed read-back, front-panel
+comparison, and power-cycle persistence; restoring its original LSB record also
+passed read-back. This is limited hardware validation, not validation of every
+field, channel, firmware version, or failure path. See the evidence below.
 
 ## Implemented in this version
 
@@ -131,7 +132,7 @@ the radio manually. Export is not described as query-only.
 
 ## Experimental write workflow
 
-**Do not use this as your first hardware test.** First compare query snapshots
+**Do not write as your first hardware test.** First compare query snapshots
 and tone-aware exports with the front panel. Keep an independent microSD backup.
 For initial write testing, choose one expendable, already occupied slot.
 
@@ -153,6 +154,12 @@ timestamped directory contains the offline plan, raw before/after query records,
 a tone-aware `before.csv`, and a flushed `journal.jsonl`. An exported CSV cannot
 represent unsupported fields; the external radio-native backup remains essential.
 Each slot is verified through real MR/MT/MZ and tone queries before proceeding.
+After backing up, `apply` preflights VFO-to-Memory transitions before any `MW`.
+The observed MAIN firmware 01-10 accepts `VM000;` for VFO mode but rejects
+`VM011;` for Memory mode despite the CAT reference. This tool re-enters Memory
+mode by selecting the known occupied channel with `MC0nnnnn;`, then verifies both
+mode and channel. Already-correct selections are not redundantly set. No blind
+fallback, swap command, or automatic retry is used after a rejected command.
 Unlisted slots are not intentionally written. No automatic retry or rollback is
 performed after an error; either could compound partial changes. A journal entry
 `write-intent` without `verified` means the slot's final state is **unknown**.
@@ -191,9 +198,42 @@ required RI's operating-status field itself to report inhibit. Regression tests
 now distinguish the menu flag from operating status and reject transmit activity
 or an OFF/malformed inhibit flag.
 
-No selection-changing or memory-writing commands were sent during that test.
-Memory snapshots, tone exports, write/read-back, and persistence across power
-cycles remain hardware-unvalidated.
+No selection-changing or memory-writing commands were sent during that first test.
+
+On 2026-12-03, the same connection was used for a controlled single-slot test
+after the operator confirmed separate radio-native memory and menu backups and
+the transmit safeguards. Reported firmware: MAIN 01-10, DISPLAY 01-07, SDR 01-05,
+DSP 01-05.
+
+| Check | Result |
+| --- | --- |
+| Original occupied slot 001 | 6.999820 MHz LSB, blank tag, tone off |
+| Query snapshot and current-slot tone export | Passed; CTCSS 100.0 Hz / DCS 023 registers captured |
+| Mode transitions | `VM000;` accepted, `VM011;` rejected, `MC000001;` verified to re-enter Memory mode |
+| Controlled program | 146.520000 MHz FM, `MAC TEST`, simplex, tone encode 88.5 Hz |
+| Immediate read-back and independent reconnect/export | All requested supported fields matched |
+| Operator's front-panel comparison | Memory 001, frequency, FM, name, ENC and 88.5 Hz matched |
+| Operator power cycle, followed by independent export | All requested supported fields persisted |
+| Restore original supported fields | Immediate read-back and independent reconnect/export matched baseline |
+
+The original path stopped on the rejected mode command before sending `MW`;
+queries confirmed the stored MR/MT/MZ data remained unchanged. After the mode-path
+fix, both the test write and restoration completed successfully, including
+`MW` and VFO-to-memory tone persistence. This differs from reports about other
+firmware; do not generalize this result to a different version.
+
+Raw records, before/test/after/restored CSVs, and durable operation journals are
+retained locally under ignored `backups/`; they are not published with the source.
+The validated source is initial commit `070c2a7` plus the mode-selection,
+preflight and regression-test changes accompanying this record.
+
+Limitations: no occupied neighboring slots were available to compare. Multiple
+slots, new/empty slots, DCS programming, repeater shifts, explicit split TX,
+nonzero/enabled clarifiers, other modes, interrupted writes, and restoration
+persistence after a second power cycle were not hardware-tested. The restoration
+comparison covers only the CSV's supported fields, not every global/per-channel
+setting. No RF output was requested or measured; TX INHIBIT remained enabled and
+no transmit command was sent. The native backups remain the broader recovery source.
 
 Protocol sources (consulted 2026-11-30):
 
@@ -206,6 +246,10 @@ Protocol sources (consulted 2026-11-30):
 - [Independent memory programmer and observed write sequence](https://github.com/ew1abz/yaesu-ftx-1-memory-manipulator/blob/bad68d59d8b1790bf20070101e00443206c19037/doc/memory-write-sequence.md):
   MW alone loses stored tones; AM requires a verified selected target.
   These hardware observations are **upstream reports, not validation of this tool**.
+- [Hamlib FTX-1 memory implementation](https://github.com/Hamlib/Hamlib/blob/d269f30b754c1b38ad7a5360c32f20d7eafebc9d/rigs/yaesu/ftx1/ftx1_mem.c):
+  independently documents the rejected `VM011` setter and `MC`-based entry into
+  Memory mode. Only that bounded workaround informed this implementation;
+  other upstream firmware observations do not replace this tool's own tests.
 
 This implementation does not bundle Yaesu software, drivers, manual text, or
 third-party application source. No Windows binary reverse engineering was needed
